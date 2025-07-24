@@ -86,7 +86,7 @@ def setup_telemetry():
             max_queue_size=1000,
             schedule_delay_millis=5000,
         )
-        trace.get_tracer_provider().add_span_processor(span_processor)
+        # trace.get_tracer_provider().add_span_processor(span_processor)
 
         # Add console exporter for local debugging
         if settings.DEBUG:  # Only in development

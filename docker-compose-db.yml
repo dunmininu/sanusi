@@ -16,6 +16,15 @@ services:
     networks: 
       - telemetry-net
 
+  redis:
+    image: redis:7-alpine
+    container_name: redis
+    restart: always
+    ports:
+      - "6379:6379"
+    networks:
+      - telemetry-net
+
   pgadmin:
     image: dpage/pgadmin4
     container_name: pgadmin
@@ -41,10 +50,59 @@ services:
     networks:
       - telemetry-net
 
+  web:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    command: python manage.py runserver 0.0.0.0:8000
+    volumes:
+      - .:/app  # hot reload
+    ports:
+      - "8000:8000"
+    depends_on:
+      - db
+      - redis
+    environment:
+      - PYTHONPATH=/app
+    networks:
+      - telemetry-net
+
+  celery:
+    build:
+      context: .
+    command: celery -A sanusi_backend worker --loglevel=info
+    volumes:
+      - .:/app  # this for hot reload
+    depends_on:
+      - db
+      - redis
+    environment:
+      - PYTHONPATH=/app
+      - CELERY_BROKER_URL=redis://redis:6379/0
+      - CELERY_RESULT_BACKEND=redis://redis:6379/0
+    networks:
+      - telemetry-net
+
+  websocket:
+    build:
+      context: .
+    working_dir: /app
+    command: python sanusi_backend/websocket_bridge/server.py
+    volumes:
+      - .:/app  # volume mount for hot reload
+    environment:
+      - PYTHONPATH=/app
+    depends_on:
+      - db
+      - redis
+    # ports:
+    #   - "8001:8001"  # Add port mapping if websocket needs it
+    networks:
+      - telemetry-net
+
 networks:
   telemetry-net:
     driver: bridge
-
 
 volumes:
   postgres_data:

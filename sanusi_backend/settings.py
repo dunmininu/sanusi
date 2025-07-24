@@ -263,8 +263,11 @@ SWAGGER_SETTINGS = {
 }
 
 
-# CELERY_BROKER_URL = "redis://localhost:6379"
-# CELERY_RESULT_BACKEND = "redis://localhost:6379"
+CELERY_BROKER_URL = os.environ.get('CELERY_BROKER_URL', 'redis://redis:6379/0')
+CELERY_RESULT_BACKEND = os.environ.get('CELERY_RESULT_BACKEND', 'redis://redis:6379/0')
+CELERY_ACCEPT_CONTENT = ['json']
+CELERY_TASK_SERIALIZER = 'json'
+CELERY_RESULT_SERIALIZER = 'json'
 
 # CELERY_BROKER_URL = "pyamqp://myuser:mypassword@localhost:5672/myvhost"
 # CELERY_RESULT_BACKEND = "rpc://"

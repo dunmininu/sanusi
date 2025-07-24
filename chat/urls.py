@@ -1,6 +1,7 @@
 from rest_framework import routers
-
-from .views import ChatViewSet, CustomerViewSet
+from django.urls import path
+from .views import ChatViewSet, CustomerViewSet,FacebookPageViewSet, FacebookMessageViewSet
+from .facebook import webhooks
 
 
 app_name = "chat"
@@ -12,6 +13,22 @@ router.register(
     CustomerViewSet, 
     basename="customer"
 )
+router.register(
+    r"business/(?P<company_id>[^/]+)/facebook",
+    FacebookPageViewSet, 
+    basename="facebook-instagram-page"
+)
+
+router.register(
+    r"business/(?P<company_id>[^/]+)/facebook",
+    FacebookMessageViewSet, 
+    basename="facebook-instagram-message"
+)
+
+urlpatterns = [
+    path("webhook/", webhooks.facebook_webhook, name="facebook-webhook"),
+    *router.urls,
+]
 
 # urlpatterns = [
 #     # Your other URL patterns...

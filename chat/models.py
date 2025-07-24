@@ -132,3 +132,60 @@ class Message(BaseModel):
     sent_time = models.DateTimeField(auto_now_add=True)
     is_multimedia = models.BooleanField(default=False)
     multimedia_url = models.URLField(blank=True, null=True)
+
+
+
+class FacebookPage(BaseModel):
+    """Represents a connected Facebook Page, optionally linked to an Instagram business account."""
+    business = models.ForeignKey(
+        "business.Business",
+        on_delete=models.CASCADE,
+        related_name="facebook_pages",
+    )
+
+     # Optional FB fields
+    page_id = models.CharField(max_length=128, unique=True, blank=True, null=True)  # FB Page ID
+    page_name = models.CharField(max_length=255, blank=True, null=True)  # FB Page Name
+    
+    access_token = models.TextField()
+
+    # Optional Instagram fields
+    instagram_id = models.CharField(max_length=128, unique=True, blank=True, null=True)  # IG Business Account ID
+    instagram_username = models.CharField(max_length=255, blank=True, null=True)
+
+
+    def __str__(self):
+        return self.page_name
+
+class FacebookMessage(BaseModel):
+    DIRECTION_CHOICES = (
+        ("incoming", "Incoming"),
+        ("outgoing", "Outgoing"),
+    )
+
+    SOURCE_CHOICES = (
+        ("facebook", "Facebook Messenger"),
+        ("instagram", "Instagram DM"),
+    )
+
+    page = models.ForeignKey(FacebookPage, on_delete=models.CASCADE, related_name="messages")
+
+    message_id = models.CharField(max_length=255, unique=True)
+    sender_id = models.CharField(max_length=128)       # user or page sending the message
+    recipient_id = models.CharField(max_length=128)    # recipient user or page ID
+    text = models.TextField(blank=True, null=True)
+
+    direction = models.CharField(max_length=10, choices=DIRECTION_CHOICES)
+    source = models.CharField(max_length=20, choices=SOURCE_CHOICES)
+
+    timestamp = models.DateTimeField()  # from Facebook webhook timestamp
+
+    def __str__(self):
+        return f"{self.source} {self.direction} message: {self.text[:30]}"
+
+
+# All IG DMs
+# FacebookMessage.objects.filter(source="instagram")
+
+# All messages for a page
+# FacebookPage.objects.get(page_id=...).messages.all()

@@ -255,7 +255,6 @@ class InventorySerializer(serializers.ModelSerializer):
 
 
     def create(self, validated_data):
-        print('validated_data', validated_data)
         request = self.context.get("request")
         user = request.user
         default_business = user.get_default_business()
