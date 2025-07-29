@@ -144,3 +144,7 @@ frontend/.DS_Store
 logs/
 __pycache__/
 **/__pycache__/
+
+message.txt
+META.md
+task_list.md

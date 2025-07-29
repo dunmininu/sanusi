@@ -1,57 +1,150 @@
-
-from rest_framework.decorators import api_view
-from rest_framework.response import Response
+from django.conf import settings
+from django.http import HttpResponse, JsonResponse
 from django.views.decorators.csrf import csrf_exempt
-from sanusi_backend.background_tasks.facebook_tasks import handle_facebook_message
-from decouple import config
-from drf_yasg.utils import swagger_auto_schema
-from drf_yasg import openapi
-import os
+from chat.models import FacebookMessage, FacebookPage, InstagramAccount, InstagramMessage, WhatsAppMessage, WhatsAppNumber
+from sanusi_backend.utils.meta_signature import verify_signature
+from sanusi_backend.websocket_bridge.redis_client import redis_client
+import json
 
-VERIFY_TOKEN = config("VERIFY_TOKEN")
-
-
-# Query parameters for GET verification
-get_params = [
-    openapi.Parameter("hub.mode", openapi.IN_QUERY, type=openapi.TYPE_STRING, description="Should be 'subscribe'"),
-    openapi.Parameter("hub.verify_token", openapi.IN_QUERY, type=openapi.TYPE_STRING, description="Your VERIFY_TOKEN"),
-    openapi.Parameter("hub.challenge", openapi.IN_QUERY, type=openapi.TYPE_STRING, description="Challenge sent by Facebook"),
-]
-
-@swagger_auto_schema(
-    method="get",
-    manual_parameters=get_params,
-    operation_summary="Verify Facebook Webhook",
-    operation_description="Facebook GET webhook verification step. Responds with the challenge if tokens match.",
-    responses={
-        200: openapi.Response(description="Verification successful, returns hub.challenge"),
-        403: openapi.Response(description="Verification failed"),
-    },
-)
-@swagger_auto_schema(
-    method="post",
-    operation_summary="Handle Facebook Webhook Event",
-    operation_description="Receives and processes incoming messages or events from Facebook Page Webhook.",
-    request_body=openapi.Schema(
-        type=openapi.TYPE_OBJECT,
-        description="Facebook webhook POST body",
-        additional_properties=openapi.Schema(type=openapi.TYPE_OBJECT),
-    ),
-    responses={200: "Event received"},
-)
 @csrf_exempt
-@api_view(["GET", "POST"])
 def facebook_webhook(request):
+    if request.method != "POST" or request.method != "GET" or not verify_signature(request):
+        return JsonResponse({"error": "Invalid signature"}, status=403)
     if request.method == "GET":
-        # Verification challenge
-        if request.query_params.get("hub.verify_token") == VERIFY_TOKEN:
-            return Response(request.query_params.get("hub.challenge"))
-        return Response("Invalid token", status=403)
+        mode = request.GET.get("hub.mode")
+        token = request.GET.get("hub.verify_token")
+        challenge = request.GET.get("hub.challenge")
 
-    elif request.method == "POST":
-        data = request.data
-        entries = data.get("entry", [])
-        for entry in entries:
-            for msg_event in entry.get("messaging", []):
-                handle_facebook_message.delay(msg_event)  # send to background
-        return Response("EVENT_RECEIVED", status=200)
+        # if mode == "subscribe" and token == settings.FACEBOOK_VERIFY_TOKEN:
+        #     return HttpResponse(challenge)
+        if mode == "subscribe" and token:
+            try:
+                facebook_page = FacebookPage.objects.get(facebook_verify_token=token)
+                if facebook_page:
+                    return HttpResponse(challenge)
+            except FacebookPage.DoesNotExist:
+                return JsonResponse({"error": "Invalid verify token"}, status=403)
+        return JsonResponse({"error": "Invalid request"}, status=400)
+
+    if request.method == "POST" and verify_signature(request):
+        body = json.loads(request.body)
+
+        for entry in body.get("entry", []):
+            for messaging_event in entry.get("messaging", []):
+                message_data = messaging_event.get("message")
+                message_id = message_data.get("mid")
+
+                if not message_id or FacebookMessage.objects.filter(message_id=message_id).exists():
+                    continue
+
+                FacebookMessage.objects.create(
+                    message_id=message_id,
+                    page=FacebookPage.objects.get(page_id=entry["id"]),
+                    sender_id=messaging_event["sender"]["id"],
+                    recipient_id=messaging_event["recipient"]["id"],
+                    direction="incoming",
+                    text=message_data.get("text", ""),
+                    platform="facebook",
+                    status="pending",
+                    timestamp=messaging_event.get("timestamp")
+                )
+
+                redis_client.publish("events:inbound", json.dumps({
+                    "platform": "facebook",
+                    "sender": messaging_event["sender"]["id"],
+                    "text": message_data.get("text", "")
+                }))
+
+        return JsonResponse({"status": "ok"})
+
+
+@csrf_exempt
+def whatsapp_webhook(request):
+    if request.method != "POST" or request.method != "GET" or not verify_signature(request):
+        return JsonResponse({"error": "Invalid signature"}, status=403)
+    if request.method == "GET":
+        mode = request.GET.get("hub.mode")
+        token = request.GET.get("hub.verify_token")
+        challenge = request.GET.get("hub.challenge")
+
+        if mode == "subscribe" and token == settings.FACEBOOK_VERIFY_TOKEN:
+            return HttpResponse(challenge)
+        return JsonResponse({"error": "Unauthorized"}, status=403)
+    
+    if request.method == "POST" and verify_signature(request):
+
+        body = json.loads(request.body)
+
+        for entry in body.get("entry", []):
+            for change in entry.get("changes", []):
+                value = change.get("value", {})
+                messages = value.get("messages", [])
+                for msg in messages:
+                    message_id = msg.get("id")
+                    if not message_id or WhatsAppMessage.objects.filter(message_id=message_id).exists():
+                        continue
+
+                    WhatsAppMessage.objects.create(
+                        message_id=message_id,
+                        number=WhatsAppNumber.objects.get(number_id=value["metadata"]["phone_number_id"]),
+                        sender_id=value["contacts"][0]["wa_id"],
+                        recipient_id=value["metadata"]["display_phone_number"],
+                        direction="incoming",
+                        text=msg.get("text", {}).get("body", ""),
+                        platform="whatsapp",
+                        status="pending",
+                        timestamp=msg["timestamp"]
+                    )
+
+                    redis_client.publish("events:inbound", json.dumps({
+                        "platform": "whatsapp",
+                        "sender": value["contacts"][0]["wa_id"],
+                        "text": msg.get("text", {}).get("body", "")
+                    }))
+
+        return JsonResponse({"status": "ok"})
+
+
+@csrf_exempt
+def instagram_webhook(request):
+    if request.method != "POST" or request.method != "GET" or not verify_signature(request):
+        return JsonResponse({"error": "Invalid signature"}, status=403)
+    if request.method == "GET":
+        mode = request.GET.get("hub.mode")
+        token = request.GET.get("hub.verify_token")
+        challenge = request.GET.get("hub.challenge")
+
+        if mode == "subscribe" and token == settings.FACEBOOK_VERIFY_TOKEN:
+            return HttpResponse(challenge)
+        return JsonResponse({"error": "Unauthorized"}, status=403)
+    
+    if request.method == "POST" and verify_signature(request):
+        body = json.loads(request.body)
+
+        for entry in body.get("entry", []):
+            for messaging in entry.get("messaging", []):
+                msg = messaging.get("message")
+                message_id = msg.get("mid")
+                if not message_id or InstagramMessage.objects.filter(message_id=message_id).exists():
+                    continue
+
+                InstagramMessage.objects.create(
+                    message_id=message_id,
+                    account=InstagramAccount.objects.get(ig_id=entry["id"]),
+                    sender_id=messaging["sender"]["id"],
+                    recipient_id=messaging["recipient"]["id"],
+                    direction="incoming",
+                    text=msg.get("text", ""),
+                    platform="instagram",
+                    status="pending",
+                    timestamp=messaging["timestamp"]
+                )
+
+                redis_client.publish("events:inbound", json.dumps({
+                    "platform": "instagram",
+                    "sender": messaging["sender"]["id"],
+                    "text": msg.get("text", "")
+                }))
+
+        return JsonResponse({"status": "ok"})
+

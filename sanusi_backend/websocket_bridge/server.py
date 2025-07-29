@@ -1,114 +1,241 @@
 import sys
-import os
-import django
-
-# Add the project root to Python path
-sys.path.append(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
-
-# Setup Django
-os.environ.setdefault('DJANGO_SETTINGS_MODULE', 'sanusi_backend.settings')
-django.setup()
-
 import asyncio
 import json
 import websockets
-from loguru import logger as loggeru
-from urllib.parse import parse_qs
+import django
+import os
+from datetime import datetime, timedelta
+from collections import defaultdict
 
+sys.path.append(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
+os.environ.setdefault('DJANGO_SETTINGS_MODULE', 'sanusi_backend.settings')
+django.setup()
+
+from django.contrib.sessions.models import Session
+from django.contrib.auth import get_user_model
+from urllib.parse import parse_qs
+from loguru import logger as loggeru
 from sanusi_backend.decorators.telemetry import with_telemetry
 from sanusi_backend.utils.error_handler import ErrorHandler, LogicException
+from sanusi_backend.background_tasks.facebook_tasks import send_wa_message, send_fb_message, send_ig_message
+from sanusi_backend.websocket_bridge.redis_client import redis_client
+
+from chat.models import FacebookMessage, WhatsAppMessage, InstagramMessage, MetaMessageDirection, MetaMessageStatus, MetaMessagePlatform
+
+User = get_user_model()
+
+user_connections = {}
+rate_limit_window = timedelta(seconds=10)
+rate_limit_count = 5
+user_message_timestamps = defaultdict(list)
+
+# Handle resync cache
+missed_messages_cache = defaultdict(list)
 
 
-# user_id: set of websockets
-user_clients = dict()
-
-
-@with_telemetry(span_name="websocket_connection_handler")
-async def handler(websocket, path):
-    user_id = None
+@with_telemetry(span_name="websocket_connection_authenticate_user")
+async def authenticate_user(websocket, path):
     try:
-        # Parse user_id from query params (?user_id=123)
-        query = parse_qs(websocket.path.split("?")[-1])
-        user_id = query.get("user_id", [None])[0]
-
-        if not user_id:
-            await websocket.close(code=4000, reason="Missing user_id")
-            return
-
-        loggeru.info(f"WebSocket connected: user_id={user_id}")
-
-        # Add websocket to user's connection set
-        user_clients.setdefault(user_id, set()).add(websocket)
-
-        async for message in websocket:
-            loggeru.debug(f"Ignored incoming message from user {user_id}: {message}")
-
-    except websockets.exceptions.ConnectionClosed as e:
-        loggeru.warning(f"WebSocket closed for user {user_id}: {e}")
+        query = parse_qs(websocket.path.split("?")[1])
+        session_key = query.get("sessionid", [None])[0]
+        session = Session.objects.get(session_key=session_key)
+        session_data = session.get_decoded()
+        user_id = session_data.get('_auth_user_id')
+        user = User.objects.get(id=user_id)
+        loggeru.info("websocket user authentication successfully", user=user)
+        return user
     except Exception as e:
-        loggeru.error(f"Unexpected error for user {user_id}: {e}")
+        loggeru.error(f"Authentication failed: {e}")
         ErrorHandler.log_and_raise(
-                message=f"Unexpected error for user {user_id}: {e}",
-                exception_class=LogicException,
-                error_code=500,
-                status_code="WEB_SOCKET_ERROR",
-                log_level="error",
-            )
-    finally:
-        if user_id and user_id in user_clients:
-            user_clients[user_id].discard(websocket)
-            if not user_clients[user_id]:
-                user_clients.pop(user_id)
-        loggeru.info(f"WebSocket disconnected: user_id={user_id}")
+            message=f"Authentication failed: {e}",
+            exception_class=LogicException,
+            error_code=500,
+            status_code="WEB_SOCKET_AUTH_ERROR",
+            log_level="error",
+        )
+        return None
 
 
-@with_telemetry(span_name="websocket_user_broadcast")
-async def broadcast_to_user(user_id: str, message: dict):
-    connections = user_clients.get(str(user_id), set())
+async def redis_listener():
+    pubsub = redis_client.pubsub()
+    pubsub.psubscribe("events:*")
 
-    if not connections:
-        loggeru.debug(f"No active WebSocket connections for user {user_id}")
+    async for message in pubsub.listen():
+        if message['type'] != 'pmessage':
+            continue
+
+        try:
+            payload = json.loads(message['data'])
+        except Exception:
+            continue
+
+        for user_id, ws in user_connections.items():
+            try:
+                await ws.send(json.dumps(payload))
+            except Exception:
+                missed_messages_cache[user_id].append(payload)
+                ErrorHandler.log_and_raise(
+                    message=f"User not online user_id: {user_id} payload: {payload}",
+                    exception_class=LogicException,
+                    error_code=500,
+                    status_code="WEB_SOCKET_USER_OFFLINE",
+                    log_level="error",
+                )
+
+
+RATE_LIMIT_KEY = "ratelimit:{platform}:{sender_id}"
+RATE_LIMIT_EXPIRY = 60  # seconds
+
+def is_rate_limited(platform, sender_id):
+    key = RATE_LIMIT_KEY.format(platform=platform, sender_id=sender_id)
+    if redis_client.get(key):
+        return True
+    redis_client.setex(key, RATE_LIMIT_EXPIRY, 1)
+    return False
+
+
+async def handle_client(websocket, path):
+    user = await authenticate_user(websocket, path)
+    if not user:
+        await websocket.close()
         return
 
+    user_connections[user.id] = websocket
+    loggeru.info(f"[+] Connected: {user.email}")
+
+    # Resend missed messages
+    for msg in sorted(missed_messages_cache.get(user.id, []), key=lambda x: x.get("timestamp", "")):
+        try:
+            await websocket.send(json.dumps(msg))
+        except:
+            pass
+    missed_messages_cache[user.id] = []
+
     try:
-        msg_str = json.dumps(message)
-        await asyncio.gather(
-            *[ws.send(msg_str) for ws in connections if not ws.closed],
-            return_exceptions=True
-        )
-        loggeru.info(f"Broadcasted to user {user_id}")
-    except Exception as e:
-        loggeru.error(f"Broadcast error for user {user_id}: {e}")
-        ErrorHandler.log_and_raise(
-                message=f"Broadcast error for user {user_id}: {e}",
-                exception_class=LogicException,
-                error_code=500,
-                status_code="WEB_SOCKET_BROADCAST_ERROR",
-                log_level="error",
-            )
+        async for message in websocket:
+            try:
+                data = json.loads(message)
+                action = data.get("action")
+
+                if action == "send_message":
+                    platform = data["platform"]
+                    recipient = data["recipient"]
+                    content = data["message"]
+                    timestamp = datetime.utcnow()
+                    message_id = f"{platform}_{recipient}_{timestamp.timestamp()}"
+
+                    # Save to DB first
+                    if platform == "whatsapp":
+                        number = user.whatsappnumber_set.first()
+                        if is_rate_limited("whatsapp", number.number_id):
+                            ErrorHandler.log_and_raise(
+                                message=f"Rate limit exceeded. Please wait.",
+                                exception_class=LogicException,
+                                error_code=500,
+                                status_code="REDIS_LIMIT_EXCEED_ERROR",
+                                log_level="error",
+                            )
+                        msg = WhatsAppMessage.objects.create(
+                            number=number,
+                            message_id=message_id,
+                            sender_id=number.number_id,
+                            recipient_id=recipient,
+                            direction=MetaMessageDirection.OUTGOING,
+                            text=content,
+                            status=MetaMessageStatus.PENDING,
+                            timestamp=timestamp,
+                            platform=MetaMessagePlatform.WHATSAPP
+                        )
+                        send_wa_message.delay(number.number_id, recipient, content)
+
+                    elif platform == "facebook":
+                        page = user.facebook_pages.first()
+                        if is_rate_limited("facebook", page.page_id):
+                            ErrorHandler.log_and_raise(
+                                message=f"Rate limit exceeded. Please wait.",
+                                exception_class=LogicException,
+                                error_code=500,
+                                status_code="REDIS_LIMIT_EXCEED_ERROR",
+                                log_level="error",
+                            )
+                        msg = FacebookMessage.objects.create(
+                            page=page,
+                            message_id=message_id,
+                            sender_id=page.page_id,
+                            recipient_id=recipient,
+                            direction=MetaMessageDirection.OUTGOING,
+                            text=content,
+                            status=MetaMessageStatus.PENDING,
+                            timestamp=timestamp,
+                            platform=MetaMessagePlatform.FACEBOOK
+                        )
+                        send_fb_message.delay(page.page_id, recipient, content)
+
+                    elif platform == "instagram":
+                        account = user.instagramaccount_set.first()
+                        if is_rate_limited("instagram", account.ig_id):
+                            ErrorHandler.log_and_raise(
+                                message=f"Rate limit exceeded. Please wait.",
+                                exception_class=LogicException,
+                                error_code=500,
+                                status_code="REDIS_LIMIT_EXCEED_ERROR",
+                                log_level="error",
+                            )
+                        msg = InstagramMessage.objects.create(
+                            account=account,
+                            message_id=message_id,
+                            sender_id=account.ig_id,
+                            recipient_id=recipient,
+                            direction=MetaMessageDirection.OUTGOING,
+                            text=content,
+                            status=MetaMessageStatus.PENDING,
+                            timestamp=timestamp,
+                            platform=MetaMessagePlatform.INSTAGRAM
+                        )
+                        send_ig_message.delay(account.ig_id, recipient, content)
+
+                    redis_client.publish("events:outbound", json.dumps({
+                        "from": user.id,
+                        "to": recipient,
+                        "text": content,
+                        "status": "queued",
+                        "timestamp": timestamp.isoformat()
+                    }))
+
+            except Exception as e:
+                loggeru.error(f"Error processing client message: {e}")
+                ErrorHandler.log_and_raise(
+                    message=f"Error processing client message: {e}",
+                    exception_class=LogicException,
+                    error_code=500,
+                    status_code="REDIS_PROCESSING_CLIENT_MESSAGE_ERROR",
+                    log_level="error",
+                )
+    finally:
+        user_connections.pop(user.id, None)
+        loggeru.info(f"[-] Disconnected: {user.email}")
 
 
-async def start_server():
-    """Start the WebSocket server"""
+async def main():
+    """Main function to run both websocket server and redis listener"""
     loggeru.info("Starting WebSocket server on ws://0.0.0.0:8765")
-    # Create and start the server
-    server = await websockets.serve(handler, "0.0.0.0", 8765)
-    loggeru.info("WebSocket server started successfully")
+    
+    # Start websocket server
+    server = await websockets.serve(handle_client, "0.0.0.0", 8765)
+    loggeru.info("WebSocket Server started at ws://0.0.0.0:8765")
+    
+    # Start redis listener as a background task
+    redis_task = asyncio.create_task(redis_listener())
+    
     # Keep the server running
-    await server.wait_closed()
+    try:
+        await server.wait_closed()
+    except KeyboardInterrupt:
+        loggeru.info("Shutting down websocket server...")
+    finally:
+        redis_task.cancel()
 
 
 if __name__ == "__main__":
-    try:
-        asyncio.run(start_server())
-    except KeyboardInterrupt:
-        loggeru.info("WebSocket server stopped by user")
-    except Exception as e:
-        loggeru.critical(f"Fatal WebSocket server error: {e}")
-        ErrorHandler.log_and_raise(
-                message=f"Fatal WebSocket server error: {e}",
-                exception_class=LogicException,
-                error_code=500,
-                status_code="WEB_SOCKET_SERVER_ERROR",
-                log_level="error",
-            )
+    # Run the main async function
+    asyncio.run(main())

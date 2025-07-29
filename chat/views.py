@@ -24,11 +24,8 @@ from rest_framework.permissions import IsAuthenticated
 from drf_yasg.utils import swagger_auto_schema, no_body
 from drf_yasg import openapi
 from loguru import logger as loggeru
-from sanusi_backend.utils.facebook import send_facebook_message
-from sanusi_backend.background_tasks.facebook_tasks import find_facebook_page_by_recipient_id
 from sanusi_backend.decorators.telemetry import with_telemetry
 from sanusi_backend.utils.error_handler import ErrorHandler, LogicException
-from sanusi_backend.websocket_bridge.server import broadcast_to_user
 
 # from llama_index import GPTVectorStoreIndex
 # from llama_index.data_structs.node import Node
@@ -46,8 +43,6 @@ from .serializers import (
     MessageSerializer,
     CustomerSerializer,
     RestructureTextSerializer,
-    FacebookPageSerializer, 
-    FacebookSendMessageSerializer
 )
 
 from sanusi.views import (
@@ -264,160 +259,6 @@ class CustomerViewSet(
                     "exception_type": type(e).__name__,
                     "user_id": str(request.user.id),
                 },
-            )
-
-class FacebookPageViewSet(viewsets.GenericViewSet):
-    permission_classes = [IsAuthenticated]
-    serializer_class = FacebookPageSerializer
-    queryset = FacebookPage.objects.all()
-
-    # def get_queryset(self):
-    #     user = self.request.user
-    #     return FacebookPage.objects.filter(business=user)
-    def get_queryset(self):
-        queryset = super().get_queryset()
-        company_id = self.kwargs.get("company_id")
-        if company_id:
-            queryset = queryset.filter(business_id=company_id)
-        return queryset
-
-    @transaction.atomic
-    @with_telemetry(span_name="facebook_connect")
-    @action(detail=False, methods=["post"], url_path="connect")
-    def connect_page(self, request, current_span=None):
-        try:
-            # Log sensitive data carefully - avoid logging passwords, tokens, etc.
-            safe_data = {
-                k: v
-                for k, v in request.data.items()
-                if k not in ["password", "token", "secret", "key", "access", "refresh"]
-            }
-
-            # Log request start
-            loggeru.info(
-                "Creating connection to FB/IG Page",
-                user_id=str(request.user.id),
-                user_email=request.user.email,
-                data_keys=list(safe_data.keys()),
-            )
-
-            serializer = self.get_serializer(data=request.data)
-            serializer.is_valid(raise_exception=True)
-            self.perform_create(serializer)
-
-            if current_span:
-                current_span.set_attributes({
-                    "page.id": str(serializer.instance.id),
-                    "operation.success": True
-                })
-
-            loggeru.info(
-                "FB/IG Page connected", 
-                page_id=serializer.instance.id, 
-                user_id=request.user.id
-            )
-            headers = self.get_success_headers(serializer.data)
-            return Response(serializer.data, status=status.HTTP_201_CREATED, headers=headers)
-        except Exception as e:
-            ErrorHandler.log_and_raise(
-                message=f"Failed to connect FB/IG page: {str(e)}",
-                exception_class=LogicException,
-                error_code="FB_IG_CONNECT_ERROR",
-                status_code=500,
-                log_level="error",
-                extra_data={"user_id": str(request.user.id)},
-            )
-
-
-class FacebookMessageViewSet(viewsets.GenericViewSet):
-    permission_classes = [IsAuthenticated]
-    serializer_class = FacebookSendMessageSerializer
-    queryset = FacebookMessage.objects.all()
-
-    # def get_queryset(self):
-    #     user = self.request.user
-    #     return FacebookPage.objects.filter(business=user)
-    def get_queryset(self):
-        queryset = super().get_queryset()
-        company_id = self.kwargs.get("company_id")
-        if company_id:
-            queryset = queryset.filter(business_id=company_id)
-        return queryset
-
-    @transaction.atomic
-    @with_telemetry(span_name="send_message_fb_ig")
-    @action(detail=False, methods=["post"], url_path="send")
-    async def send_message(self, request, current_span=None):
-        try:
-            # Log sensitive data carefully - avoid logging passwords, tokens, etc.
-            safe_data = {
-                k: v
-                for k, v in request.data.items()
-                if k not in ["password", "token", "secret", "key", "access", "refresh"]
-            }
-
-            # Log request start
-            loggeru.info(
-                "sending message to FB/IG Page",
-                user_id=str(request.user.id),
-                user_email=request.user.email,
-                data_keys=list(safe_data.keys()),
-            )
-
-            serializer = self.get_serializer(data=request.data)
-            serializer.is_valid(raise_exception=True)
-            self.perform_create(serializer)
-
-            try:
-                page = find_facebook_page_by_recipient_id(data["page_id"])
-            except FacebookPage.DoesNotExist:
-                ErrorHandler.log_and_raise(
-                    message="Page not found",
-                    error_code="PAGE_NOT_FOUND",
-                    status_code=404,
-                    extra_data={"page_id": data["page_id"]},
-                )
-
-            response = send_facebook_message(
-                page_access_token=page.access_token,
-                recipient_id=data["recipient_id"],
-                message_text=data["message"]
-            )
-
-            if response.status_code != 200:
-                ErrorHandler.log_and_raise(
-                    message="Facebook API error",
-                    error_code="FB_API_ERROR",
-                    status_code=response.status_code,
-                    extra_data=response.json(),
-                )
-
-
-            if current_span:
-                current_span.set_attributes({
-                    "page.id": str(serializer.instance.id),
-                    "operation.success": True
-                })
-
-            loggeru.info("Message sent via FB/IG", page_id=page.page_id, user_id=request.user.id)
-            # Notify frontend user via WebSocket
-            await broadcast_to_user(recipient_id=data["recipient_id"], message={
-                "type": "message_sent",
-                "recipient_id": data["recipient_id"],
-                "text": data["message"],
-            })
-            headers = self.get_success_headers(serializer.data)
-            return Response(serializer.data, status=status.HTTP_201_CREATED, headers=headers)
-        except Exception as e:
-            ErrorHandler.log_and_raise(
-                message=f"Unexpected error sending FB message: {str(e)}",
-                exception_class=LogicException,
-                error_code="FB_IG_CONNECT_ERROR",
-                status_code=500,
-                log_level="error",
-                extra_data={
-                    "user_id": str(request.user.id), 
-                    "exception": str(e)},
             )
    
 

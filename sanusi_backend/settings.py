@@ -29,6 +29,16 @@ SECRET_KEY = config("SECRET_KEY")
 # SECURITY WARNING: don't run with debug turned on in production!
 DEBUG = config("DEBUG")
 
+FACEBOOK_VERIFY_TOKEN = config("FACEBOOK_VERIFY_TOKEN")
+
+REDIS_PORT = config("REDIS_PORT")
+REDIS_HOST = config("REDIS_HOST")
+FACEBOOK_APP_SECRET = config("FACEBOOK_APP_SECRET")
+FACEBOOK_BASE_URL = config("FACEBOOK_BASE_URL")
+FACEBOOK_APP_ID=config("FACEBOOK_APP_ID")
+FACEBOOK_REDIRECT_URI=config("FACEBOOK_REDIRECT_URI")
+
+
 ALLOWED_HOSTS = [
     # "sanusi-fxotnlz4aa-uc.a.run.app",
     # "dev.sanusi.sanusi.ai",

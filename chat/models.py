@@ -13,7 +13,19 @@ class ChatStatus(models.TextChoices):
     ACTIVE = ("active", "all active chats")
     RESOLVED = ("resolved", "all resolved chats")
 
+class MetaMessageDirection(models.TextChoices):
+   INCOMING = ('incoming', 'Incoming')
+   OUTGOING = ('outgoing', 'Outgoing')
+class MetaMessageStatus(models.TextChoices):
+    PENDING = ('pending', 'Pending')
+    SENT = ('sent', 'sent')
+    DELIVERED =('delivered', 'Delivered')
+    FAILED = ('failed', 'Failed')
 
+class MetaMessagePlatform(models.TextChoices):
+    FACEBOOK = ('facebook', 'Facebook')
+    INSTAGRAM = ('instagram', 'Instagram')
+    WHATSAPP =('whatsapp', 'Whatsapp')
 class ChannelChoices(models.TextChoices):
     EMAIL = ("email", "Email address")
     CHAT = ("chat", "Sanusi Chat Channel")
@@ -136,52 +148,121 @@ class Message(BaseModel):
 
 
 class FacebookPage(BaseModel):
-    """Represents a connected Facebook Page, optionally linked to an Instagram business account."""
     business = models.ForeignKey(
         "business.Business",
         on_delete=models.CASCADE,
-        related_name="facebook_pages",
+        related_name="facebook_accounts",
     )
-
-     # Optional FB fields
-    page_id = models.CharField(max_length=128, unique=True, blank=True, null=True)  # FB Page ID
-    page_name = models.CharField(max_length=255, blank=True, null=True)  # FB Page Name
-    
+    page_id = models.CharField(max_length=100, unique=True, db_index=True)
+    name = models.CharField(max_length=255, db_index=True)
     access_token = models.TextField()
-
-    # Optional Instagram fields
-    instagram_id = models.CharField(max_length=128, unique=True, blank=True, null=True)  # IG Business Account ID
-    instagram_username = models.CharField(max_length=255, blank=True, null=True)
-
-
-    def __str__(self):
-        return self.page_name
-
-class FacebookMessage(BaseModel):
-    DIRECTION_CHOICES = (
-        ("incoming", "Incoming"),
-        ("outgoing", "Outgoing"),
+    facebook_verify_token = models.CharField(
+        max_length=500, unique=True, db_index=True
     )
 
-    SOURCE_CHOICES = (
-        ("facebook", "Facebook Messenger"),
-        ("instagram", "Instagram DM"),
+
+class WhatsAppNumber(BaseModel):
+    business = models.ForeignKey(
+        "business.Business",
+        on_delete=models.CASCADE,
+        related_name="whatsapp_accounts",
+    )
+    number_id = models.CharField(max_length=100, unique=True, db_index=True)
+    phone_number = models.CharField(max_length=20, db_index=True)
+    name = models.CharField(max_length=255)
+    access_token = models.TextField()
+    whatsapp_verify_token = models.CharField(
+        max_length=500, unique=True, db_index=True
     )
 
-    page = models.ForeignKey(FacebookPage, on_delete=models.CASCADE, related_name="messages")
 
-    message_id = models.CharField(max_length=255, unique=True)
-    sender_id = models.CharField(max_length=128)       # user or page sending the message
-    recipient_id = models.CharField(max_length=128)    # recipient user or page ID
-    text = models.TextField(blank=True, null=True)
+class InstagramAccount(BaseModel):
+    business = models.ForeignKey(
+        "business.Business",
+        on_delete=models.CASCADE,
+        related_name="instagram_accounts",
+    )
+    ig_id = models.CharField(max_length=100, unique=True, db_index=True)
+    username = models.CharField(max_length=255, db_index=True)
+    access_token = models.TextField()
+    instagram_verify_token = models.CharField(
+        max_length=500, unique=True, db_index=True
+    )
 
-    direction = models.CharField(max_length=10, choices=DIRECTION_CHOICES)
-    source = models.CharField(max_length=20, choices=SOURCE_CHOICES)
 
-    timestamp = models.DateTimeField()  # from Facebook webhook timestamp
+class BaseMessage(BaseModel):
+    message_id = models.CharField(max_length=255, unique=True)  # Idempotency key
+    sender_id = models.CharField(max_length=255)
+    recipient_id = models.CharField(max_length=255)
+    direction = models.CharField(max_length=100, blank=True, null=True, choices=MetaMessageDirection.choices)
+    text = models.TextField(blank=True)
+    media_url = models.URLField(blank=True, null=True)
+    status = models.CharField(max_length=100, choices=MetaMessageStatus.choices, default=MetaMessageStatus.PENDING)
+    timestamp = models.DateTimeField()
+    platform = models.CharField(max_length=100, blank=True, null=True, choices=MetaMessagePlatform.choices)
 
-    def __str__(self):
-        return f"{self.source} {self.direction} message: {self.text[:30]}"
+    class Meta:
+        abstract = True
+
+
+class FacebookMessage(BaseMessage):
+    page = models.ForeignKey(FacebookPage, on_delete=models.CASCADE, related_name='messages')
+
+
+class WhatsAppMessage(BaseMessage):
+    number = models.ForeignKey(WhatsAppNumber, on_delete=models.CASCADE, related_name='messages')
+
+
+class InstagramMessage(BaseMessage):
+    account = models.ForeignKey(InstagramAccount, on_delete=models.CASCADE, related_name='messages')
+
+# class FacebookPage(BaseModel):
+#     """Represents a connected Facebook Page, optionally linked to an Instagram business account."""
+#     business = models.ForeignKey(
+#         "business.Business",
+#         on_delete=models.CASCADE,
+#         related_name="facebook_pages",
+#     )
+
+#      # Optional FB fields
+#     page_id = models.CharField(max_length=128, unique=True, blank=True, null=True)  # FB Page ID
+#     page_name = models.CharField(max_length=255, blank=True, null=True)  # FB Page Name
+    
+#     access_token = models.TextField()
+
+#     # Optional Instagram fields
+#     instagram_id = models.CharField(max_length=128, unique=True, blank=True, null=True)  # IG Business Account ID
+#     instagram_username = models.CharField(max_length=255, blank=True, null=True)
+
+
+#     def __str__(self):
+#         return self.page_name
+
+# class FacebookMessage(BaseModel):
+#     DIRECTION_CHOICES = (
+#         ("incoming", "Incoming"),
+#         ("outgoing", "Outgoing"),
+#     )
+
+#     SOURCE_CHOICES = (
+#         ("facebook", "Facebook Messenger"),
+#         ("instagram", "Instagram DM"),
+#     )
+
+#     page = models.ForeignKey(FacebookPage, on_delete=models.CASCADE, related_name="messages")
+
+#     message_id = models.CharField(max_length=255, unique=True)
+#     sender_id = models.CharField(max_length=128)       # user or page sending the message
+#     recipient_id = models.CharField(max_length=128)    # recipient user or page ID
+#     text = models.TextField(blank=True, null=True)
+
+#     direction = models.CharField(max_length=10, choices=DIRECTION_CHOICES)
+#     source = models.CharField(max_length=20, choices=SOURCE_CHOICES)
+
+#     timestamp = models.DateTimeField()  # from Facebook webhook timestamp
+
+#     def __str__(self):
+#         return f"{self.source} {self.direction} message: {self.text[:30]}"
 
 
 # All IG DMs
