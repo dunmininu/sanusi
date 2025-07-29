@@ -47,6 +47,7 @@ ALLOWED_HOSTS = [
     # "sanusi.sanusi.ai",
     "localhost",
     "127.0.0.1",
+    "0.0.0.0",
     "sanusi-t701.onrender.com",
     "sanusi-frontend.onrender.com",
 ]

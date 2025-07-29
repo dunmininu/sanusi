@@ -1,5 +1,5 @@
 from rest_framework import routers
-from django.urls import path
+from django.urls import path, include
 from .views import ChatViewSet, CustomerViewSet
 from .facebook import webhooks, callback
 
@@ -13,15 +13,13 @@ router.register(
     CustomerViewSet, 
     basename="customer"
 )
-
-
 urlpatterns = [
     path("webhook/facebook", webhooks.facebook_webhook, name="facebook-webhook"),
     path("webhook/instagram", webhooks.instagram_webhook, name="instagram_webhook"),
     path("webhook/whatsapp", webhooks.whatsapp_webhook, name="whatsapp_webhook"), 
     
     path("callback/facebook", callback.facebook_oauth_callback, name="facebook_oauth_callback"),
-]
+]+ router.urls
 
 # urlpatterns = [
 #     # Your other URL patterns...

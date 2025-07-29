@@ -86,13 +86,14 @@ schema_view = get_schema_view(
 
 combine_router = routers.DefaultRouter()
 combine_router.registry.extend(business_router.registry)
-combine_router.registry.extend(chat_router.registry)
+# combine_router.registry.extend(chat_router.registry)
 combine_router.registry.extend(accounts_router.registry)
 
 urlpatterns = [
     path("admin/", admin.site.urls),
     path("api/sanusi/", include("sanusi.urls")),
     path("api/", include(combine_router.urls)),
+    path("api/", include("chat.urls")),
     # path("", include("frontend.urls")),
 ]
 

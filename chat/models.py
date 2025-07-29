@@ -2,6 +2,7 @@ import uuid
 from django.db import models
 from django.contrib.postgres.fields import ArrayField
 from sanusi_backend.classes.base_model import BaseModel
+import secrets
 
 # from business.models import Business
 
@@ -9,6 +10,10 @@ from sanusi_backend.classes.base_model import BaseModel
 # class ActiveManager(models.Manager):
 #     def get_queryset(self):
 #         return super().get_queryset().filter(is_deleted=False)
+
+def generate_verify_token():
+    return secrets.token_urlsafe(32)
+
 class ChatStatus(models.TextChoices):
     ACTIVE = ("active", "all active chats")
     RESOLVED = ("resolved", "all resolved chats")
@@ -146,7 +151,6 @@ class Message(BaseModel):
     multimedia_url = models.URLField(blank=True, null=True)
 
 
-
 class FacebookPage(BaseModel):
     business = models.ForeignKey(
         "business.Business",
@@ -157,7 +161,11 @@ class FacebookPage(BaseModel):
     name = models.CharField(max_length=255, db_index=True)
     access_token = models.TextField()
     facebook_verify_token = models.CharField(
-        max_length=500, unique=True, db_index=True
+        max_length=500, 
+        unique=True, 
+        db_index=True,
+        default=generate_verify_token,
+
     )
 
 
@@ -172,7 +180,11 @@ class WhatsAppNumber(BaseModel):
     name = models.CharField(max_length=255)
     access_token = models.TextField()
     whatsapp_verify_token = models.CharField(
-        max_length=500, unique=True, db_index=True
+        max_length=500, 
+        unique=True, 
+        db_index=True,
+        default=generate_verify_token,
+
     )
 
 
@@ -186,7 +198,11 @@ class InstagramAccount(BaseModel):
     username = models.CharField(max_length=255, db_index=True)
     access_token = models.TextField()
     instagram_verify_token = models.CharField(
-        max_length=500, unique=True, db_index=True
+        max_length=500, 
+        unique=True, 
+        db_index=True,
+        default=generate_verify_token,
+
     )
 
 
