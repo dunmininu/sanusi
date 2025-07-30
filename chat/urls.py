@@ -19,6 +19,7 @@ urlpatterns = [
     path("webhook/whatsapp", webhooks.whatsapp_webhook, name="whatsapp_webhook"), 
     
     path("callback/facebook", callback.facebook_oauth_callback, name="facebook_oauth_callback"),
+    path("callback/instagram", callback.instagram_oauth_callback, name="instagram_oauth_callback"),
 ]+ router.urls
 
 # urlpatterns = [

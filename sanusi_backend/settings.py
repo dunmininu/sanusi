@@ -39,6 +39,13 @@ FACEBOOK_APP_ID=config("FACEBOOK_APP_ID")
 FACEBOOK_REDIRECT_URI=config("FACEBOOK_REDIRECT_URI")
 
 
+INSTAGRAM_APP_ID =config("INSTAGRAM_APP_ID")
+INSTAGRAM_APP_SECRET=config("INSTAGRAM_APP_SECRET")
+INSTAGRAM_REDIRECT_URI=config("INSTAGRAM_REDIRECT_URI")
+INSTAGRAM_BASE_URL= config("INSTAGRAM_BASE_URL")
+INSTAGRAM_BASE_URL_GRAPH  = config("INSTAGRAM_BASE_URL_GRAPH")
+
+
 ALLOWED_HOSTS = [
     # "sanusi-fxotnlz4aa-uc.a.run.app",
     # "dev.sanusi.sanusi.ai",
@@ -50,6 +57,7 @@ ALLOWED_HOSTS = [
     "0.0.0.0",
     "sanusi-t701.onrender.com",
     "sanusi-frontend.onrender.com",
+    "fab44c517498.ngrok-free.app"
 ]
 
 CORS_ALLOWED_ORIGINS = [
@@ -57,6 +65,7 @@ CORS_ALLOWED_ORIGINS = [
     "http://127.0.0.1:8080",
     "https://sanusi-t701.onrender.com",
     "https://sanusi-frontend.onrender.com",
+    "https://fab44c517498.ngrok-free.app"
 ]
 CORS_ALLOW_CREDENTIALS = True
 
