@@ -1,3 +1,4 @@
+from django.conf import settings
 from requests import Response
 from rest_framework.decorators import api_view
 from django.http import JsonResponse, HttpResponseRedirect
@@ -7,9 +8,11 @@ from chat.models import FacebookPage, InstagramAccount
 from sanusi_backend.utils.facebook_api import FacebookAPI, FacebookAPIError, InstagramAPI
 from sanusi_backend.utils.error_handler import ErrorHandler
 
+FRONTEND_SOCAL_URL  = settings.FRONTEND_SOCAL_URL 
 
-
-
+# https://developers.facebook.com/docs/
+# https://developers.facebook.com/docs/instagram-platform/instagram-api-with-instagram-login/business-login
+# https://developers.facebook.com/docs/messenger-platform
 @api_view(["GET"])
 def facebook_oauth_callback(request):
     code = request.GET.get("code")
@@ -37,7 +40,7 @@ def facebook_oauth_callback(request):
                 }
             )
         
-        return HttpResponseRedirect("http://0.0.0.0:8080/facebook/connected-success")
+        return HttpResponseRedirect(FRONTEND_SOCAL_URL)
 
     except (Business.DoesNotExist, FacebookAPIError) as e:
         ErrorHandler.validation_error(
@@ -74,7 +77,7 @@ def instagram_oauth_callback(request):
             }
         )
         
-        return HttpResponseRedirect("http://0.0.0.0:8080/facebook/connected-success")
+        return HttpResponseRedirect(FRONTEND_SOCAL_URL)
 
     except (Business.DoesNotExist, FacebookAPIError) as e:
         ErrorHandler.validation_error(

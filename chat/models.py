@@ -216,6 +216,12 @@ class BaseMessage(BaseModel):
     status = models.CharField(max_length=100, choices=MetaMessageStatus.choices, default=MetaMessageStatus.PENDING)
     timestamp = models.DateTimeField()
     platform = models.CharField(max_length=100, blank=True, null=True, choices=MetaMessagePlatform.choices)
+    attachment_type =  models.CharField(max_length=255, blank=True, null=True)
+    media = models.JSONField(default=list)
+    reply_to = models.CharField(max_length=255, blank=True, null=True)
+    type = models.CharField(max_length=255, blank=True, null=True)
+    sender_action = models.CharField(max_length=255, blank=True, null=True)
+    reaction = models.CharField(max_length=255, blank=True, null=True)
 
     class Meta:
         abstract = True

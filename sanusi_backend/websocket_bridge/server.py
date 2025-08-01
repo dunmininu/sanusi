@@ -19,8 +19,9 @@ from sanusi_backend.decorators.telemetry import with_telemetry
 from sanusi_backend.utils.error_handler import ErrorHandler, LogicException
 from sanusi_backend.background_tasks.facebook_tasks import send_wa_message, send_fb_message, send_ig_message
 from sanusi_backend.websocket_bridge.redis_client import redis_client
+from business.models import Business
 
-from chat.models import FacebookMessage, WhatsAppMessage, InstagramMessage, MetaMessageDirection, MetaMessageStatus, MetaMessagePlatform
+from chat.models import FacebookMessage, FacebookPage, InstagramAccount, WhatsAppMessage, InstagramMessage, MetaMessageDirection, MetaMessageStatus, MetaMessagePlatform
 
 User = get_user_model()
 
@@ -37,13 +38,15 @@ missed_messages_cache = defaultdict(list)
 async def authenticate_user(websocket, path):
     try:
         query = parse_qs(websocket.path.split("?")[1])
+        query2 = parse_qs(websocket.path.split("?")[2])
         session_key = query.get("sessionid", [None])[0]
         session = Session.objects.get(session_key=session_key)
         session_data = session.get_decoded()
         user_id = session_data.get('_auth_user_id')
         user = User.objects.get(id=user_id)
+        buisness = Business.objects.get(id=query2)
         loggeru.info("websocket user authentication successfully", user=user)
-        return user
+        return user, buisness
     except Exception as e:
         loggeru.error(f"Authentication failed: {e}")
         ErrorHandler.log_and_raise(
@@ -95,7 +98,7 @@ def is_rate_limited(platform, sender_id):
 
 
 async def handle_client(websocket, path):
-    user = await authenticate_user(websocket, path)
+    user, buisness = await authenticate_user(websocket, path)
     if not user:
         await websocket.close()
         return
@@ -121,6 +124,11 @@ async def handle_client(websocket, path):
                     platform = data["platform"]
                     recipient = data["recipient"]
                     content = data["message"]
+                    reply_to = data["reply_to"] or None
+                    attachment_type = data["attachment_type"] or None
+                    media = data["attachment_type"] or []
+                    message_id = data["message_id"] or None
+                    reaction = data["reaction"] or None
                     timestamp = datetime.utcnow()
                     message_id = f"{platform}_{recipient}_{timestamp.timestamp()}"
 
@@ -149,7 +157,7 @@ async def handle_client(websocket, path):
                         send_wa_message.delay(number.number_id, recipient, content)
 
                     elif platform == "facebook":
-                        page = user.facebook_pages.first()
+                        page = FacebookPage.objects.get(buisness=buisness).first()
                         if is_rate_limited("facebook", page.page_id):
                             ErrorHandler.log_and_raise(
                                 message=f"Rate limit exceeded. Please wait.",
@@ -167,12 +175,15 @@ async def handle_client(websocket, path):
                             text=content,
                             status=MetaMessageStatus.PENDING,
                             timestamp=timestamp,
-                            platform=MetaMessagePlatform.FACEBOOK
+                            platform=MetaMessagePlatform.FACEBOOK,
+                            attachment_type=attachment_type,
+                            media=media,
+                            reply_to=reply_to
                         )
-                        send_fb_message.delay(page.page_id, recipient, content)
+                        send_fb_message.delay(page.page_id, recipient, content, page.access_token, attachment_type, media, reply_to)
 
                     elif platform == "instagram":
-                        account = user.instagramaccount_set.first()
+                        account = InstagramAccount.objects.get(buisness=buisness).first()
                         if is_rate_limited("instagram", account.ig_id):
                             ErrorHandler.log_and_raise(
                                 message=f"Rate limit exceeded. Please wait.",
@@ -192,7 +203,7 @@ async def handle_client(websocket, path):
                             timestamp=timestamp,
                             platform=MetaMessagePlatform.INSTAGRAM
                         )
-                        send_ig_message.delay(account.ig_id, recipient, content)
+                        send_ig_message.delay(account.ig_id, recipient, content, account.access_token, attachment_type, media, message_id, reaction)
 
                     redis_client.publish("events:outbound", json.dumps({
                         "from": user.id,

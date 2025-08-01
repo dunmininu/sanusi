@@ -172,3 +172,268 @@ class InstagramAPI:
 
         return data["access_token"]
 
+
+class FacebookMessageAPI:
+    BASE_URL = settings.FACEBOOK_BASE_URL
+
+    def __init__(self, api_version="v23.0"):
+        self.api_version = api_version
+        self.base_url = f"{self.BASE_URL}/{self.api_version}"
+
+    def send_msg_response(self, **kwargs) -> dict:
+        """
+        Send a message response via Facebook Messenger API
+        
+        Required kwargs:
+        - text: Message text
+        - page_id: Facebook page ID
+        - page_access_token: Page access token
+        - recipient_id: Recipient's ID
+        
+        Optional kwargs:
+        - attachment_type: Type of attachment (image, video, audio, file)
+        - media: List of media dictionaries containing 'type' and 'payload_url'
+        - reply_to: Message ID to reply to
+        """
+        try:
+            # Extract required parameters
+            text = kwargs.get('text', '')
+            page_id = kwargs['page_id']
+            page_access_token = kwargs['page_access_token']
+            recipient_id = kwargs['recipient_id']
+            
+            # Extract optional parameters
+            attachment_type = kwargs.get('attachment_type')
+            media = kwargs.get('media', [])
+            reply_to = kwargs.get('reply_to')
+            
+            url = f"{self.base_url}/{page_id}/messages?access_token={page_access_token}"
+            
+            payload = {
+                "recipient": {
+                    "id": recipient_id
+                },
+                    
+            }
+            if text and text != '':
+                payload["message"] = {
+                   "text": text 
+                }
+            
+            # Add attachments if specified
+            if attachment_type and media:
+                if len(media) == 1:
+                    # Single attachment
+                    media_item = media[0]
+                    media_type = media_item.get('type', "image")
+                    payload_url = media_item.get('payload_url', '')
+
+                    
+                    payload["message"]["attachment"] = {
+                        "type": media_type,
+                        "payload": {
+                            "url": payload_url,
+                            "is_reusable": True
+                        }
+                    }
+                else:
+                    # Multiple attachments - use template with elements
+                    for media_item in media:
+                        media_type = media_item.get('type')
+                        payload_url = media_item.get('payload_url')
+                        
+                    
+                        payload["message"]["attachments"] = {
+                            "type": media_type,
+                            "payload": {
+                                "url": payload_url,
+                            "is_reusable": True
+                            }
+                        }
+            
+            # Add reply_to if specified
+            if reply_to:
+                payload["reply_to"] = {
+                    "mid": reply_to
+                }
+            
+            response = requests.post(url, json=payload)
+            data = response.json()
+            # Check for API errors
+            if response.status_code != 200 or "error" in data:
+                logger.warning(f"Failed to send message response: {data}")
+                ErrorHandler.validation_error(
+                    message="Failed to send message response",
+                    field="message_send",
+                    error_code="MESSAGE_SEND_FAILED",
+                )
+                raise FacebookAPIError("Failed to send message response")
+            
+            return response
+        
+        except KeyError as e:
+            logger.warning(f"Missing required parameter: {e}")
+            ErrorHandler.validation_error(
+                message=f"Missing required parameter: {e}",
+                field=str(e),
+                error_code="MISSING_PARAMETER",
+            )
+            raise FacebookAPIError(f"Missing required parameter: {e}")
+        
+        except requests.RequestException as e:
+            logger.warning(f"Request failed to send message: {str(e)}")
+            ErrorHandler.validation_error(
+                message="Request failed to send message",
+                field="network_request",
+                error_code="NETWORK_ERROR",
+            )
+            raise FacebookAPIError("Request failed to send message")
+        
+        except Exception as e:
+            logger.warning(f"Unexpected error sending message: {str(e)}")
+            ErrorHandler.validation_error(
+                message="Unexpected error sending message",
+                field="general",
+                error_code="UNEXPECTED_ERROR",
+            )
+            raise FacebookAPIError("Unexpected error sending message")
+
+
+class InstgramMessageAPI:
+    BASE_URL = settings.INSTAGRAM_BASE_URL_GRAPH
+
+    def __init__(self, api_version="v23.0"):
+        self.api_version = api_version
+        self.base_url = f"{self.BASE_URL}/{self.api_version}"
+
+    def send_msg_response(self, **kwargs) -> dict:
+        """
+        Send a message response via Instgram Messenger API
+        
+        Required kwargs:
+        - text: Message text
+        - ig_id: Instagram account ID
+        - page_access_token: Page access token
+        - recipient_id: Recipient's ID
+        
+        Optional kwargs:
+        - attachment_type: Type of attachment (image, video, audio, file)
+        - media: List of media dictionaries containing 'type' and 'payload_url'
+        - reply_to: Message ID to reply to
+        """
+        try:
+            # Extract required parameters
+            text = kwargs.get('text', '')
+            ig_id = kwargs['ig_id']
+            page_access_token = kwargs['page_access_token']
+            recipient_id = kwargs['recipient_id']
+            
+            # Extract optional parameters
+            attachment_type = kwargs.get('attachment_type')
+            media = kwargs.get('media', [])
+            sender_action = kwargs.get('sender_action')
+            message_id = kwargs.get('message_id')
+            reaction = kwargs.get('reaction')
+            
+            url = f"{self.base_url}/{ig_id}/messages"
+            headers = {
+                "Authorization": f"Bearer {page_access_token}",
+                "Content-Type": "application/json"
+            }
+            
+            # Base payload structure
+            payload = {
+                "recipient": {
+                    "id": recipient_id
+                },
+                    
+            }
+            if text and text != '':
+                payload["message"] = {
+                   "text": text 
+                }
+                # payload = {
+                #     "recipient": {
+                #         "id": recipient_id
+                #     },
+                #     "message": {
+                #         "text": text
+                #     }
+                # }
+            
+            # Add attachments if specified
+            if message_id and sender_action and reaction:
+                payload["sender_action"] = {sender_action},
+                payload["payload"] = {
+                    "message_id": message_id,
+                    "reaction": reaction,
+                }
+            if attachment_type and media:
+                if len(media) == 1:
+                    # Single attachment
+                    media_item = media[0]
+                    media_type = media_item.get('type', "image")
+                    payload_url = media_item.get('payload_url', '')
+
+                    
+                    payload["message"]["attachment"] = {
+                        "type": media_type,
+                        "payload": {
+                            "url": payload_url,
+                        }
+                    }
+                else:
+                    # Multiple attachments - use template with elements
+                    for media_item in media:
+                        media_type = media_item.get('type')
+                        payload_url = media_item.get('payload_url')
+                        
+                    
+                        payload["message"]["attachments"] = {
+                            "type": media_type,
+                            "payload": {
+                                "url": payload_url,
+                            }
+                        }
+            
+            
+            response = requests.post(url, headers=headers, json=payload)
+            data = response.json()
+            # Check for API errors
+            if response.status_code != 200 or "error" in data:
+                logger.warning(f"Failed to send message response: {data}")
+                ErrorHandler.validation_error(
+                    message="Failed to send message response",
+                    field="message_send",
+                    error_code="MESSAGE_SEND_FAILED",
+                )
+                raise FacebookAPIError("Failed to send message response")
+            
+            return response
+        
+        except KeyError as e:
+            logger.warning(f"Missing required parameter: {e}")
+            ErrorHandler.validation_error(
+                message=f"Missing required parameter: {e}",
+                field=str(e),
+                error_code="MISSING_PARAMETER",
+            )
+            raise FacebookAPIError(f"Missing required parameter: {e}")
+        
+        except requests.RequestException as e:
+            logger.warning(f"Request failed to send message: {str(e)}")
+            ErrorHandler.validation_error(
+                message="Request failed to send message",
+                field="network_request",
+                error_code="NETWORK_ERROR",
+            )
+            raise FacebookAPIError("Request failed to send message")
+        
+        except Exception as e:
+            logger.warning(f"Unexpected error sending message: {str(e)}")
+            ErrorHandler.validation_error(
+                message="Unexpected error sending message",
+                field="general",
+                error_code="UNEXPECTED_ERROR",
+            )
+            raise FacebookAPIError("Unexpected error sending message")

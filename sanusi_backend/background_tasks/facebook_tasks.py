@@ -5,6 +5,7 @@ import requests
 import json
 from celery.exceptions import MaxRetriesExceededError
 import time
+from sanusi_backend.utils.facebook_api import FacebookMessageAPI, InstgramMessageAPI
 # from loguru import logger as loggeru
 # from sanusi_backend.decorators.telemetry import with_telemetry
 # from sanusi_backend.utils.error_handler import ErrorHandler, LogicException
@@ -44,10 +45,21 @@ def send_wa_message(self, number_id, recipient_id, message):
             raise
 
 @shared_task(bind=True, max_retries=5, default_retry_delay=5)
-def send_fb_message(self, page_id, recipient_id, message):
+def send_fb_message(self, page_id, recipient_id, message, page_access_token, attachment_type=None, media=[], reply_to=None):
     try:
-        payload = {"recipient": {"id": recipient_id}, "message": {"text": message}}
-        response = requests.post(f"https://graph.facebook.com/v23.0/{page_id}/messages", json=payload)
+        # payload = {"recipient": {"id": recipient_id}, "message": {"text": message}}
+        # response = requests.post(f"https://graph.facebook.com/v23.0/{page_id}/messages", json=payload)
+        fb = FacebookMessageAPI()
+        payload = {
+            "page_id": page_id,
+            "recipient_id": recipient_id,
+            "text": message,
+            "page_access_token": page_access_token,
+            "attachment_type": attachment_type,
+            "media": media,
+            "reply_to": reply_to
+        }
+        response = fb.send_msg_response(**payload)
         
         if response.status_code >= 400:
             raise Exception(f"Meta API error: {response.text}")
@@ -76,13 +88,27 @@ def send_fb_message(self, page_id, recipient_id, message):
 
 
 @shared_task(bind=True, max_retries=5, default_retry_delay=5)
-def send_ig_message(self, ig_user_id, recipient_id, message):
+def send_ig_message(self, ig_id, recipient_id, message, page_access_token, attachment_type=None, media=[], sender_action=None, message_id=None, reaction=None):
     try:
+        # payload = {
+        #     "recipient": {"id": recipient_id},
+        #     "message": {"text": message}
+        # }
+        # response = requests.post(f"https://graph.facebook.com/v23.0/{ig_user_id}/messages", json=payload)
+        ig = InstgramMessageAPI()
+
         payload = {
-            "recipient": {"id": recipient_id},
-            "message": {"text": message}
+            "ig_id":  ig_id,
+            "recipient_id": recipient_id,
+            "text": message,
+            "page_access_token": page_access_token,
+            "attachment_type": attachment_type,
+            "media": media,
+            "sender_action":  sender_action,
+            "message_id": message_id,
+            "reaction": reaction
         }
-        response = requests.post(f"https://graph.facebook.com/v23.0/{ig_user_id}/messages", json=payload)
+        response = ig.send_msg_response(**payload)
 
         if response.status_code >= 400:
             raise Exception(f"Instagram API error: {response.text}")
