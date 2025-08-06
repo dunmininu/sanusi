@@ -59,7 +59,7 @@ ALLOWED_HOSTS = [
     "0.0.0.0",
     "sanusi-t701.onrender.com",
     "sanusi-frontend.onrender.com",
-    "fab44c517498.ngrok-free.app"
+    "573e3faa3e0a.ngrok-free.app"
 ]
 
 CORS_ALLOWED_ORIGINS = [
@@ -67,7 +67,7 @@ CORS_ALLOWED_ORIGINS = [
     "http://127.0.0.1:8080",
     "https://sanusi-t701.onrender.com",
     "https://sanusi-frontend.onrender.com",
-    "https://fab44c517498.ngrok-free.app"
+    "https://573e3faa3e0a.ngrok-free.app"
 ]
 CORS_ALLOW_CREDENTIALS = True
 

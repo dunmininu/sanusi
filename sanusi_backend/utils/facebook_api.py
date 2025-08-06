@@ -38,20 +38,25 @@ class FacebookAPI:
         return data["access_token"]
 
     def get_user_pages(self, access_token: str) -> list[dict]:
-        url = f"{self.base_url}/me/accounts"
-        params = {"access_token": access_token}
-        response = requests.get(url, params=params)
-        data = response.json()
+        # url = f"{self.base_url}/me?access_token={access_token}"
+        # url = f"https://graph.facebook.com/me?access_token={access_token}"
+        pages_url = f"{self.BASE_URL}/v23.0/me/accounts"
+        pages_params = {
+            "access_token": {access_token},
+            "fields": "id,name,access_token,category"
+        }
+        
+        pages_response = requests.get(pages_url, params=pages_params)
+        pages_data = pages_response.json()
 
-        if "data" not in data:
+        if "data" not in pages_data or not pages_data["data"]:
             ErrorHandler.validation_error(
                 message=f"Failed to retrieve data",
                 field="data",
                 error_code="INVALID_PAGES",
             ) 
             raise FacebookAPIError(f"Failed to retrieve pages")
-        
-        return data["data"]
+        return pages_data["data"]
 
 
     def exchange_for_long_lived_token(self, short_lived_token: str) -> str:
@@ -76,6 +81,27 @@ class FacebookAPI:
 
         return data["access_token"]
 
+    
+    def facebook_subscribed_apps(self, page_id: str,  access_token: str, subscribed_fields: list) -> str:
+        url = f"{self.BASE_URL}/{page_id}/subscribed_apps"
+        payload = {
+            "subscribed_fields":",".join(subscribed_fields),
+            "access_token": {access_token}
+        }
+        response = requests.post(url, data=payload)
+        data = response.json()
+
+        if "success" not in data:
+            ErrorHandler.validation_error(
+                message=f"Failed to subscribed apps",
+                field="success",
+                error_code="INVALID_APP_SUBSCRIPTION",
+            ) 
+            raise FacebookAPIError(f"Failed to subscribed apps")
+        return data["success"]
+
+
+
 
 
 
@@ -89,14 +115,14 @@ class InstagramAPI:
 
     def get_access_token(self, code: str) -> str:
         url = f"{self.BASE_URL}/oauth/access_token"
-        params = {
+        payload = {
             "client_id": settings.INSTAGRAM_APP_ID,
             "redirect_uri": settings.INSTAGRAM_REDIRECT_URI,
             "client_secret": settings.INSTAGRAM_APP_SECRET,
             "code": code,
             "grant_type":"authorization_code"
         }
-        response = requests.post(url, data=params)
+        response = requests.post(url, data=payload)
         data = response.json()
 
         if "access_token" not in data:
@@ -106,7 +132,6 @@ class InstagramAPI:
                 error_code="INVALID_ACCESS_TOKEN",
             ) 
             raise FacebookAPIError(f"Failed to retrieve access token")
-        
         
         return data["access_token"]
 
@@ -171,6 +196,25 @@ class InstagramAPI:
             raise FacebookAPIError("Failed to ig refresh token for long-lived token")
 
         return data["access_token"]
+
+
+    def instgram_subscribed_apps(self, page_id: str,  access_token: str, subscribed_fields: list) -> str:
+        url = f"{self.BASE_URL_GRAPH}/v23.0/{page_id}/subscribed_apps"
+        payload = {
+            "subscribed_fields": ",".join(subscribed_fields),
+            "access_token": {access_token}
+        }
+        response = requests.post(url, data=payload)
+        data = response.json()
+
+        if "success" not in data:
+            ErrorHandler.validation_error(
+                message=f"Failed to subscribed apps",
+                field="success",
+                error_code="INVALID_APP_SUBSCRIPTION",
+            ) 
+            raise FacebookAPIError(f"Failed to subscribed apps")
+        return data["success"]
 
 
 class FacebookMessageAPI:

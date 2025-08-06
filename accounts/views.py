@@ -264,6 +264,33 @@ class AuthenticationViewSet(viewsets.GenericViewSet):
         
         return Response(progress, status=status.HTTP_200_OK)
 
+
+    @swagger_auto_schema(
+    operation_description="Reset user onboarding progress",
+    responses={
+        200: openapi.Response(
+            description="Onboarding progress retrieved successfully",
+            schema=openapi.Schema(
+                type=openapi.TYPE_OBJECT,
+                properties={
+                    "current_step": openapi.Schema(type=openapi.TYPE_INTEGER),
+                    "total_steps": openapi.Schema(type=openapi.TYPE_INTEGER),
+                    "progress_percentage": openapi.Schema(type=openapi.TYPE_NUMBER),
+                    "is_complete": openapi.Schema(type=openapi.TYPE_BOOLEAN),
+                    "remaining_steps": openapi.Schema(type=openapi.TYPE_INTEGER),
+                },
+            ),
+        ),
+        401: openapi.Response(description="Unauthorized"),
+    },
+    )
+    @action(detail=False, methods=["get"], permission_classes=[IsAuthenticated])
+    def reset_onboarding(self, request):
+        """reset user's onboarding progress"""
+        user = request.user
+        progress = user.reset_onboarding()
+        return Response(progress, status=status.HTTP_200_OK)
+
     @swagger_auto_schema(
     operation_description="Update user onboarding step",
     request_body=OnboardingUpdateSerializer,

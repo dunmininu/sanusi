@@ -5,31 +5,37 @@ from chat.models import FacebookMessage, FacebookPage, InstagramAccount, Instagr
 from sanusi_backend.utils.meta_signature import verify_signature
 from sanusi_backend.websocket_bridge.redis_client import redis_client
 import json
+import logging
+
+logger = logging.getLogger(__name__)
 
 @csrf_exempt
 def facebook_webhook(request):
-    if request.method != "POST" or request.method != "GET" or not verify_signature(request):
-        return JsonResponse({"error": "Invalid signature"}, status=403)
     if request.method == "GET":
         mode = request.GET.get("hub.mode")
         token = request.GET.get("hub.verify_token")
         challenge = request.GET.get("hub.challenge")
 
-        # if mode == "subscribe" and token == settings.FACEBOOK_VERIFY_TOKEN:
-        #     return HttpResponse(challenge)
-        if mode == "subscribe" and token:
-            try:
-                facebook_page = FacebookPage.objects.get(facebook_verify_token=token)
-                if facebook_page:
-                    return HttpResponse(challenge)
-            except FacebookPage.DoesNotExist:
-                return JsonResponse({"error": "Invalid verify token"}, status=403)
-        return JsonResponse({"error": "Invalid request"}, status=400)
+        if mode == "subscribe" and token == settings.FACEBOOK_VERIFY_TOKEN:
+            return HttpResponse(challenge)
+        return JsonResponse({"error": "Invalid verify token"}, status=403)
+        # if mode == "subscribe" and token:
+        #     try:
+        #         facebook_page = FacebookPage.objects.get(facebook_verify_token=token)
+        #         if facebook_page:
+        #             return HttpResponse(challenge)
+        #     except FacebookPage.DoesNotExist:
+        #         return JsonResponse({"error": "Invalid verify token"}, status=403)
+        # return JsonResponse({"error": "Invalid request"}, status=400)
 
-    if request.method == "POST" and verify_signature(request):
+    if request.method == "POST":
+        print(f'request: {request}')
+        if not verify_signature(request):
+            return JsonResponse({"error": "Invalid signature"}, status=400)
         body = json.loads(request.body)
 
         for entry in body.get("entry", []):
+            print(f'enty: {entry}')
             for messaging_event in entry.get("messaging", []):
                 message_data = messaging_event.get("message")
                 message_id = message_data.get("mid")
@@ -107,8 +113,6 @@ def whatsapp_webhook(request):
 
 @csrf_exempt
 def instagram_webhook(request):
-    if request.method != "POST" or request.method != "GET" or not verify_signature(request):
-        return JsonResponse({"error": "Invalid signature"}, status=403)
     if request.method == "GET":
         mode = request.GET.get("hub.mode")
         token = request.GET.get("hub.verify_token")
@@ -118,10 +122,14 @@ def instagram_webhook(request):
             return HttpResponse(challenge)
         return JsonResponse({"error": "Unauthorized"}, status=403)
     
-    if request.method == "POST" and verify_signature(request):
+    if request.method == "POST":
+        print(f'request: {request}')
+        if not verify_signature(request):
+            return JsonResponse({"error": "Invalid signature"}, status=400)
         body = json.loads(request.body)
 
         for entry in body.get("entry", []):
+            print(f'enty: {entry}')
             for messaging in entry.get("messaging", []):
                 msg = messaging.get("message")
                 message_id = msg.get("mid")
@@ -147,4 +155,3 @@ def instagram_webhook(request):
                 }))
 
         return JsonResponse({"status": "ok"})
-
