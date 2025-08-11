@@ -26,6 +26,7 @@ class MetaMessageStatus(models.TextChoices):
     SENT = ('sent', 'sent')
     DELIVERED =('delivered', 'Delivered')
     FAILED = ('failed', 'Failed')
+    READ = ('read', 'Read')
 
 class MetaMessagePlatform(models.TextChoices):
     FACEBOOK = ('facebook', 'Facebook')
@@ -203,8 +204,7 @@ class InstagramAccount(BaseModel):
         db_index=True,
         default=generate_verify_token,
 
-    )
-
+    ) 
 
 class BaseMessage(BaseModel):
     message_id = models.CharField(max_length=255, unique=True)  # Idempotency key

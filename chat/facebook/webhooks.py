@@ -2,10 +2,13 @@ from django.conf import settings
 from django.http import HttpResponse, JsonResponse
 from django.views.decorators.csrf import csrf_exempt
 from chat.models import FacebookMessage, FacebookPage, InstagramAccount, InstagramMessage, WhatsAppMessage, WhatsAppNumber
-from sanusi_backend.utils.meta_signature import verify_signature
+from sanusi_backend.utils.meta_signature import verify_signature, verify_signature_ig
 from sanusi_backend.websocket_bridge.redis_client import redis_client
 import json
 import logging
+from datetime import datetime
+from django.utils import timezone
+
 
 logger = logging.getLogger(__name__)
 
@@ -36,29 +39,78 @@ def facebook_webhook(request):
 
         for entry in body.get("entry", []):
             print(f'enty: {entry}')
+            page=FacebookPage.objects.get(page_id=entry["id"])
             for messaging_event in entry.get("messaging", []):
-                message_data = messaging_event.get("message")
-                message_id = message_data.get("mid")
+                # read reciept 
+                if "read" in messaging_event:
+                    read_mid = messaging_event["read"].get('mid')
+                    if read_mid:
+                        FacebookMessage.objects.filter(message_id=read_mid).update(status="read")
+                    continue
 
+                # delivery
+                if "delivery" in messaging_event:
+                    delivery_mid = messaging_event["delivery"].get('mid')
+                    if delivery_mid:
+                        FacebookMessage.objects.filter(message_id=delivery_mid).update(status="delivered")
+                    continue
+
+                # handle either message or payloads
+                msg = messaging_event.get("message")
+                if not msg:
+                    continue
+
+                message_id = msg.get("mid")
                 if not message_id or FacebookMessage.objects.filter(message_id=message_id).exists():
                     continue
 
+
+                timestamp_ms = messaging_event["timestamp"]
+                timestamp_dt = datetime.fromtimestamp(timestamp_ms / 1000, tz=timezone.utc)
+
+                # default
+                media_data =[]
+                reply_to_mid = None
+
+                # attachments
+                if "attachments" in msg:
+                    for att in msg["attachments"]:
+                        media_data.append({
+                            "type": att.get('type'),
+                            "payload": att.get('payload')
+                        })
+
+                # reply to
+                if "reply_to" in msg:
+                    reply_to_mid = msg['reply_to'].get('mid')
+
+                # message_data = messaging_event.get("message")
+                # message_id = message_data.get("mid")
+                # timestamp_ms = messaging_event.get("timestamp")
+                # timestamp_dt = datetime.fromtimestamp(timestamp_ms / 1000, tz=timezone.utc)
+
+                # if not message_id or FacebookMessage.objects.filter(message_id=message_id).exists():
+                #     continue
+
                 FacebookMessage.objects.create(
                     message_id=message_id,
-                    page=FacebookPage.objects.get(page_id=entry["id"]),
+                    page=page,
                     sender_id=messaging_event["sender"]["id"],
                     recipient_id=messaging_event["recipient"]["id"],
-                    direction="incoming",
-                    text=message_data.get("text", ""),
+                    direction="incoming" if not msg.get('is_echo') else "outgoing",
+                    text=msg.get("text", ""),
                     platform="facebook",
                     status="pending",
-                    timestamp=messaging_event.get("timestamp")
+                    timestamp=timestamp_dt,
+                    media=media_data,
+                    reply_to=reply_to_mid
                 )
 
                 redis_client.publish("events:inbound", json.dumps({
                     "platform": "facebook",
                     "sender": messaging_event["sender"]["id"],
-                    "text": message_data.get("text", "")
+                    "recipient": messaging_event["recipient"]["id"],
+                    "text": msg.get("text", "")
                 }))
 
         return JsonResponse({"status": "ok"})
@@ -124,33 +176,74 @@ def instagram_webhook(request):
     
     if request.method == "POST":
         print(f'request: {request}')
-        if not verify_signature(request):
+        if not verify_signature_ig(request):
             return JsonResponse({"error": "Invalid signature"}, status=400)
         body = json.loads(request.body)
 
         for entry in body.get("entry", []):
             print(f'enty: {entry}')
+            account=InstagramAccount.objects.get(ig_id=entry["id"])
             for messaging in entry.get("messaging", []):
+                # read reciept 
+                if "read" in messaging:
+                    read_mid = messaging["read"].get('mid')
+                    if read_mid:
+                        InstagramMessage.objects.filter(message_id=read_mid).update(status="read")
+                    continue
+
+                # handle either message or payloads
                 msg = messaging.get("message")
+                if not msg:
+                    continue
+
                 message_id = msg.get("mid")
                 if not message_id or InstagramMessage.objects.filter(message_id=message_id).exists():
                     continue
 
+                timestamp_ms = messaging["timestamp"]
+                timestamp_dt = datetime.fromtimestamp(timestamp_ms / 1000, tz=timezone.utc)
+
+                # default
+                media_data =[]
+                reply_to_mid = None
+
+                # attachments
+                if "attachments" in msg:
+                    for att in msg["attachments"]:
+                        media_data.append({
+                            "type": att.get('type'),
+                            "payload": att.get('payload')
+                        })
+
+                # reply to
+                if "reply_to" in msg:
+                    reply_to_mid = msg['reply_to'].get('mid')
+
+                # msg = messaging.get("message")
+                # message_id = msg.get("mid")
+                # timestamp_ms = messaging["timestamp"]
+                # timestamp_dt = datetime.fromtimestamp(timestamp_ms / 1000, tz=timezone.utc)
+                # if not message_id or InstagramMessage.objects.filter(message_id=message_id).exists():
+                #     continue
+
                 InstagramMessage.objects.create(
                     message_id=message_id,
-                    account=InstagramAccount.objects.get(ig_id=entry["id"]),
+                    account=account,
                     sender_id=messaging["sender"]["id"],
                     recipient_id=messaging["recipient"]["id"],
-                    direction="incoming",
+                    direction="incoming" if not msg.get('is_echo') else "outgoing",
                     text=msg.get("text", ""),
                     platform="instagram",
                     status="pending",
-                    timestamp=messaging["timestamp"]
+                    timestamp=timestamp_dt,
+                    media=media_data,
+                    reply_to=reply_to_mid
                 )
 
                 redis_client.publish("events:inbound", json.dumps({
                     "platform": "instagram",
                     "sender": messaging["sender"]["id"],
+                    "recipient": messaging["recipient"]["id"],
                     "text": msg.get("text", "")
                 }))
 
