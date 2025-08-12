@@ -97,8 +97,8 @@ services:
     depends_on:
       - db
       - redis
-    # ports:
-    #   - "8001:8001"  # Add port mapping if websocket needs it
+    ports:
+      - "8765:8765"   # Add port mapping if websocket needs it
     networks:
       - telemetry-net
 

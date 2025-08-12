@@ -1,7 +1,7 @@
 from rest_framework import viewsets, status
 from rest_framework.decorators import action
 from rest_framework.response import Response
-from django.contrib.auth import authenticate, get_user_model
+from django.contrib.auth import authenticate, get_user_model, login
 from django.conf import settings
 from accounts.serializers import (
     LoginSerializer,
@@ -156,15 +156,20 @@ class AuthenticationViewSet(viewsets.GenericViewSet):
                         {"error": "Account is disabled"},
                         status=status.HTTP_401_UNAUTHORIZED,
                     )
+                
+                # Login the user - this creates the session
+                login(request, user)
 
                 # Generate JWT tokens
                 refresh = RefreshToken.for_user(user)
                 user_serializer = UserSerializer(user)
+                # print(f'request.session.session_key : {request.session.session_key}')
 
                 return Response(
                     {
                         "access": str(refresh.access_token),
                         "refresh": str(refresh),
+                        "session_id": request.session.session_key,
                         "user": user_serializer.data,
                     },
                     status=status.HTTP_200_OK,

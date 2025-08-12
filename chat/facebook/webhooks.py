@@ -1,19 +1,22 @@
 from django.conf import settings
 from django.http import HttpResponse, JsonResponse
 from django.views.decorators.csrf import csrf_exempt
-from chat.models import FacebookMessage, FacebookPage, InstagramAccount, InstagramMessage, WhatsAppMessage, WhatsAppNumber
+from chat.models import FacebookMessage, FacebookPage, InstagramAccount, InstagramMessage, WhatsAppMessage, WhatsAppNumber,\
+InstagramAccountUser, FacebookPageUser
 from sanusi_backend.utils.meta_signature import verify_signature, verify_signature_ig
 from sanusi_backend.websocket_bridge.redis_client import redis_client
 import json
 import logging
 from datetime import datetime
 from django.utils import timezone
+from sanusi_backend.utils.facebook_api import FacebookAPI, InstagramAPI
 
 
 logger = logging.getLogger(__name__)
 
 @csrf_exempt
 def facebook_webhook(request):
+    fb = FacebookAPI()
     if request.method == "GET":
         mode = request.GET.get("hub.mode")
         token = request.GET.get("hub.verify_token")
@@ -105,6 +108,8 @@ def facebook_webhook(request):
                     media=media_data,
                     reply_to=reply_to_mid
                 )
+                # user_fb_data = fb.facebook_page_user(messaging_event["recipient"]["id"], page.access_token)
+                # handle_facebook_user(page, user_fb_data)
 
                 redis_client.publish("events:inbound", json.dumps({
                     "platform": "facebook",
@@ -165,6 +170,7 @@ def whatsapp_webhook(request):
 
 @csrf_exempt
 def instagram_webhook(request):
+    ig = InstagramAPI()
     if request.method == "GET":
         mode = request.GET.get("hub.mode")
         token = request.GET.get("hub.verify_token")
@@ -240,6 +246,9 @@ def instagram_webhook(request):
                     reply_to=reply_to_mid
                 )
 
+                user_ig = ig.instagram_page_user(messaging["recipient"]["id"], account.access_token)
+                handle_instagram_user(account, user_ig)
+
                 redis_client.publish("events:inbound", json.dumps({
                     "platform": "instagram",
                     "sender": messaging["sender"]["id"],
@@ -248,3 +257,45 @@ def instagram_webhook(request):
                 }))
 
         return JsonResponse({"status": "ok"})
+
+
+def handle_instagram_user(account, user_ig_data):
+    """
+    Create or update Instagram user from API data
+    """
+    instagram_user, created = InstagramAccountUser.objects.update_or_create(
+        account=account,
+        user_id=user_ig_data['id'],
+        defaults={
+            'name': user_ig_data.get('name', ''),
+            'username': user_ig_data.get('username', ''),
+            'profile_pic': user_ig_data.get('profile_pic', ''),
+            'follower_count': str(user_ig_data.get('follower_count', 0)),
+            'is_user_follow_business': user_ig_data.get('is_user_follow_business', False),
+            'is_business_follow_user': user_ig_data.get('is_business_follow_user', False),
+        }
+    )
+    
+    action = "Created" if created else "Updated"
+    print(f"{action} InstagramAccountUser: {instagram_user.username} (ID: {instagram_user.user_id})")
+    return instagram_user
+
+
+def handle_facebook_user(page, user_fb_data):
+    """
+    Create or update Facebook user from API data
+    """
+    facebook_user, created = FacebookPageUser.objects.update_or_create(
+        page=page,
+        user_id=user_fb_data['id'],
+        defaults={
+            'name': user_fb_data.get('name', ''),
+            'profile_pic': user_fb_data.get('profile_pic', ''),
+            'first_name': user_fb_data.get('first_name', ''),
+            'last_name' : user_fb_data.get('first_name', ''),
+        }
+    )
+    
+    action = "Created" if created else "Updated"
+    print(f"{action} FacebookPageUser: {facebook_user.name} (ID: {facebook_user.user_id})")
+    return facebook_user

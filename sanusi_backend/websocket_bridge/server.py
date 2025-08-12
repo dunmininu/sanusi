@@ -14,6 +14,7 @@ django.setup()
 from django.contrib.sessions.models import Session
 from django.contrib.auth import get_user_model
 from urllib.parse import parse_qs
+from asgiref.sync import sync_to_async
 from loguru import logger as loggeru
 from sanusi_backend.decorators.telemetry import with_telemetry
 from sanusi_backend.utils.error_handler import ErrorHandler, LogicException
@@ -34,23 +35,53 @@ user_message_timestamps = defaultdict(list)
 missed_messages_cache = defaultdict(list)
 
 
-@with_telemetry(span_name="websocket_connection_authenticate_user")
-async def authenticate_user(websocket, path):
+async def authenticate_user(websocket):
+    # print(f"WebSocket path: {websocket.request.path}")
     try:
-        query = parse_qs(websocket.path.split("?")[1])
-        query2 = parse_qs(websocket.path.split("?")[2])
-        session_key = query.get("sessionid", [None])[0]
-        session = Session.objects.get(session_key=session_key)
-        session_data = session.get_decoded()
-        user_id = session_data.get('_auth_user_id')
-        user = User.objects.get(id=user_id)
-        buisness = Business.objects.get(id=query2)
-        loggeru.info("websocket user authentication successfully", user=user)
-        return user, buisness
+        # Fix query parameter parsing
+        if "?" not in websocket.request.path:
+            raise Exception("No query parameters provided")
+        
+        query_string = websocket.request.path.split("?")[1]
+        query = parse_qs(query_string)
+        
+        # Match the parameter names from frontend code
+        session_key = query.get("sessionid", [None])[0] 
+        business_key = query.get("business", [None])[0]
+        
+        if not session_key or not business_key:
+            raise Exception(f"Missing required parameters. Got sessionid={session_key}, business={business_key}")
+        
+        loggeru.info(f"Authenticating with session_key: {session_key}, business_key: {business_key}")
+        
+        # Use sync_to_async for database operations
+        try:
+            session = await sync_to_async(Session.objects.get)(session_key=session_key)
+            session_data = session.get_decoded()
+            user_id = session_data.get('_auth_user_id')
+            
+            if not user_id:
+                raise Exception("No user ID found in session")
+            
+            user = await sync_to_async(User.objects.get)(id=user_id)
+            business = await sync_to_async(Business.objects.get)(id=business_key)
+            
+            loggeru.info(f"websocket user authentication successful for user: {user.email}")
+            return user, business
+            
+        except Session.DoesNotExist:
+            loggeru.error(f"Session not found: {session_key}")
+            raise Exception("Invalid session")
+        except User.DoesNotExist:
+            loggeru.error(f"User not found: {user_id}")
+            raise Exception("User not found")
+        except Business.DoesNotExist:
+            loggeru.error(f"Business not found: {business_key}")
+            raise Exception("Business not found")
     except Exception as e:
         loggeru.error(f"Authentication failed: {e}")
         ErrorHandler.log_and_raise(
-            message=f"Authentication failed: {e}",
+            message=f"Authentication failed: {str(e)}",
             exception_class=LogicException,
             error_code=500,
             status_code="WEB_SOCKET_AUTH_ERROR",
@@ -97,9 +128,10 @@ def is_rate_limited(platform, sender_id):
     return False
 
 
-async def handle_client(websocket, path):
-    user, buisness = await authenticate_user(websocket, path)
-    if not user:
+async def handle_client(websocket):
+    # print(f"Client1 connected on path: {path}")
+    user, business = await authenticate_user(websocket)
+    if not user or not business:
         await websocket.close()
         return
 
@@ -157,7 +189,7 @@ async def handle_client(websocket, path):
                         send_wa_message.delay(number.number_id, recipient, content)
 
                     elif platform == "facebook":
-                        page = FacebookPage.objects.get(buisness=buisness).first()
+                        page = FacebookPage.objects.get(business=business).first()
                         if is_rate_limited("facebook", page.page_id):
                             ErrorHandler.log_and_raise(
                                 message=f"Rate limit exceeded. Please wait.",
@@ -183,7 +215,7 @@ async def handle_client(websocket, path):
                         send_fb_message.delay(page.page_id, recipient, content, page.access_token, attachment_type, media, reply_to)
 
                     elif platform == "instagram":
-                        account = InstagramAccount.objects.get(buisness=buisness).first()
+                        account = InstagramAccount.objects.get(business=business).first()
                         if is_rate_limited("instagram", account.ig_id):
                             ErrorHandler.log_and_raise(
                                 message=f"Rate limit exceeded. Please wait.",

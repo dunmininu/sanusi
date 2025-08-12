@@ -99,6 +99,27 @@ class FacebookAPI:
             ) 
             raise FacebookAPIError(f"Failed to subscribed apps")
         return data["success"]
+    
+    def facebook_page_user(self, sender_psid: str,  access_token: str) -> str:
+        url = f"{self.BASE_URL}/{sender_psid}"
+        params = {
+            "fields": "id,name,first_name,last_name,profile_pic",
+            "access_token": access_token
+        }
+        response = requests.get(url, params=params)
+        data = response.json()
+        print(f'data : {data}')
+
+        if "data" not in data or not data["data"]:
+            ErrorHandler.validation_error(
+                message=f"Failed to retrieve user data",
+                field="data",
+                error_code="INVALID_USER",
+            ) 
+            raise FacebookAPIError(f"Failed to retrieve user data")
+        return data["data"]
+
+
 
 
 
@@ -215,6 +236,26 @@ class InstagramAPI:
             ) 
             raise FacebookAPIError(f"Failed to subscribed apps")
         return data["success"]
+
+
+    def instagram_page_user(self, sender_psid: str,  access_token: str) -> str:
+        url = f"{self.BASE_URL_GRAPH}/{sender_psid}"
+        params = {
+            "fields": "id,name,username,profile_pic, follower_count, is_user_follow_business, is_business_follow_user",
+            "access_token": access_token
+        }
+        response = requests.get(url, params=params)
+        data = response.json()
+        print(f'data : {data}')
+
+        if "id" not in data:
+            ErrorHandler.validation_error(
+                message=f"Failed to retrieve user data",
+                field="data",
+                error_code="INVALID_USER",
+            ) 
+            raise FacebookAPIError(f"Failed to retrieve user data")
+        return data
 
 
 class FacebookMessageAPI:

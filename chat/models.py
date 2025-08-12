@@ -245,3 +245,23 @@ class InstagramMessage(BaseMessage):
 
 # All messages for a page
 # FacebookPage.objects.get(page_id=...).messages.all()
+
+class FacebookPageUser(BaseModel):
+    page = models.ForeignKey(FacebookPage, on_delete=models.CASCADE, related_name='pageUser')
+    user_id = models.CharField(max_length=255, db_index=True)
+    name = models.CharField(max_length=255, db_index=True)
+    first_name = models.CharField(max_length=255, db_index=True)
+    last_name = models.CharField(max_length=255, db_index=True)
+    profile_pic = models.CharField(max_length=1000,blank=True, null=True)
+
+
+class InstagramAccountUser(BaseModel):
+    account = models.ForeignKey(InstagramAccount, on_delete=models.CASCADE, related_name='accountUser')
+    user_id = models.CharField(max_length=255, db_index=True)
+    name = models.CharField(max_length=255, db_index=True)
+    username = models.CharField(max_length=255, db_index=True)
+    profile_pic =  models.CharField(max_length=1000,blank=True, null=True)
+    follower_count = models.CharField(max_length=100)
+    is_user_follow_business = models.BooleanField(default=False)
+    is_business_follow_user = models.BooleanField(default=False)
+
